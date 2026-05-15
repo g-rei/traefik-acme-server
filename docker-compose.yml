@@ -1,0 +1,100 @@
+services:
+  step-ca:
+    image: 'smallstep/step-ca:latest'
+    container_name: 'step-ca'
+    hostname: 'step-ca'
+    networks:
+      - proxy
+    ports:
+      - 9000:9000
+    environment:
+      - "DOCKER_STEPCA_INIT_NAME=${STEPCA_NAME}"
+      - "DOCKER_STEPCA_INIT_DNS_NAMES=${STEPCA_DNS}"
+      - "DOCKER_STEPCA_INIT_PROVISIONER_NAME=${STEPCA_NAME}"
+      - "DOCKER_STEPCA_INIT_PASSWORD=${STEPCA_PASSWORD}"
+      - "DOCKER_STEPCA_INIT_ACME=true"
+    volumes:
+      - 'step:/home/step'
+      - './certs:/etc/traefik/certs'
+
+  traefik:
+    image: "traefik:v3.6"
+    container_name: "traefik"
+    networks:
+      - proxy
+    depends_on:
+      - step-ca
+    command:
+      - "--log.level=DEBUG"
+      - "--api.insecure=true"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entryPoints.web.address=:80"
+      - "--entryPoints.websecure.address=:443"
+      - "--entryPoints.web.http.redirections.entryPoint.to=websecure"
+      - "--entryPoints.web.http.redirections.entryPoint.scheme=https"
+      - "--accesslog=true"
+
+
+      - "--certificatesresolvers.stepca.acme.caServer=https://${STEPCA_DNS}:9000/acme/acme/directory"
+      - "--certificatesresolvers.stepca.acme.certificatesDuration=2160"
+      - "--certificatesresolvers.stepca.acme.email=${ACME_EMAIL}"
+
+      - "--certificatesresolvers.stepca.acme.httpChallenge.entryPoint=web"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8080:8080"
+    environment:
+      - LEGO_CA_CERTIFICATES=/etc/traefik/certs/root_ca.crt
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+      - './certs:/etc/traefik/certs'
+
+  whoami:
+    image: "containous/whoami"
+    container_name: "simple-service"
+    networks:
+      - proxy
+    depends_on:
+      - traefik
+      - step-ca
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy"
+      - "traefik.http.routers.whoami.entrypoints=websecure"
+      - "traefik.http.routers.whoami.rule=Host(`whoami.home.lan`)"
+      - "traefik.http.routers.whoami.tls=true"
+      - "traefik.http.routers.whoami.tls.certresolver=stepca"
+
+  portainer:
+    image: portainer/portainer-ce:latest
+    container_name: portainer
+    restart: always
+    networks:
+      - proxy
+    depends_on:
+      - traefik
+      - step-ca
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy"
+
+      - "traefik.http.routers.portainer.rule=Host(`portainer.home.lan`)"
+      - "traefik.http.routers.portainer.entrypoints=websecure"
+      - "traefik.http.routers.portainer.service=portainer"
+      - "traefik.http.routers.portainer.tls=true"
+      - "traefik.http.routers.portainer.tls.certresolver=stepca"
+  
+      - "traefik.http.services.portainer.loadbalancer.server.port=9000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+
+volumes:
+  portainer_data:
+  step:
+
+networks:
+  proxy:
+    name: proxy
