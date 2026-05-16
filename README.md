@@ -57,7 +57,7 @@ Connect to your `step-ca` container as root:
 
 ```bash
 docker exec -u 0 -it step-ca sh
-cd /etc/traefik
+cd /etc/traefik/certs
 step ca root root_ca.crt
 ```
 
@@ -69,8 +69,8 @@ Connect to your Traefik container:
 
 ```bash
 docker exec -u 0 -it traefik sh
-chmod 644 /etc/traefik/root_ca.crt
-export LEGO_CA_CERTIFICATES=/etc/traefik/root_ca.crt
+chmod 644 /etc/traefik/certs/root_ca.crt
+export LEGO_CA_CERTIFICATES=/etc/traefik/certs/root_ca.crt
 ```
 
 ### 4. Restart Traefik 🔄
